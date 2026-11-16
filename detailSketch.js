@@ -1,316 +1,216 @@
 let data;
-let selezionata = "";   // paese scelto, letto dall'URL
-let causes = [];        // [{ nome, count }, ...] ordinate dalla più frequente
-let totalCountry = 0;
+let paese = "";
+let cause = [];      // nomi delle cause, ordinati dalla più frequente
+let conteggi = {};   // quante persone per ogni causa
+let nomi = {};       // nome originale da scrivere sotto la montagna
+let totaleMorti = 0;
 
-// layout
-let marginX = 40;
-let gridTop = 285;
-let gridBottom = 40;
-let cellMinW = 230;     // larghezza minima di una cella (meno colonne = più grandi)
-let cellH = 230;        // altezza fissa di una cella
+// colori 
+let colSfondo;
+let colTesto;
+let colMontagna;
+let colNeve;
 
-// palette (assegnata in setup, perché color() funziona solo dopo l'avvio di p5)
-let colSfondo;          // sfondo
-let colTesto;           // tutte le scritte
-let colMontagna;        // roccia
-let colNeve;            // cima innevata
-let neve = true;        // cima innevata sì/no
+// griglia
+let numeroColonne;
+let dimColonna;
+let dimRiga = 230;
+let inizioGriglia = 285;
 
-async function setup() {
-  data = await loadTable("everest.csv", ",", "header");
-
+async function setup()
+{
   createCanvas(windowWidth, windowHeight);
 
   colSfondo = color(255);
-  colTesto = color(15, 35, 100);       // blu
-  colMontagna = color(85, 105, 135);   // grigio-blu della roccia
-  colNeve = color(225, 236, 248);      // azzurro ghiaccio
+  colTesto = color(15, 35, 100);
+  colMontagna = color(85, 105, 135);
+  colNeve = color(225, 236, 248);
 
-  // paese scelto: detail.html?paese=Nepal
-  // getURLParams() non decodifica, quindi "United%20Kingdom" va decodificato
-  let parametri = getURLParams();
-  selezionata = decodeURIComponent(parametri.paese);
+  data = await loadTable("everest.csv", ",", "header");
 
-  // nel CSV le nazionalità vuote sono "", nella prima pagina le chiamiamo "Unknown"
-  let valore = selezionata === "Unknown" ? "" : selezionata;
+  // leggo il paese dall'indirizzo (detail.html?paese=Nepal)
+  paese = decodeURIComponent(getURLParams().paese);
 
-  // tutte le righe di quel paese
-  let righe = data.findRows(valore, "Nationality");
-  totalCountry = righe.length;
-
-  // conto le cause di morte
-  let counts = {};   // chiave: causa in minuscolo, valore: { nome, count }
-
-  for (let riga of righe) {
-    let cause = riga.getString("Cause of death").trim();
-    if (cause === "") cause = "Unknown";
-
-    let key = cause.toLowerCase();   // unisce "Heart attack" e "Heart Attack"
-    if (!counts[key]) {
-      counts[key] = { nome: cause, count: 0 };
+  // conto le cause di morte del paese ogni riga del dataset
+  for (let rowNumber = 0; rowNumber < data.getRowCount(); rowNumber++)
+  {
+    let nationality = data.getString(rowNumber, "Nationality");
+    if (nationality === "")
+    {
+      nationality = "Unknown";
     }
-    counts[key].count++;
+
+    if (nationality === paese)
+    {
+      let causa = data.getString(rowNumber, "Cause of death").trim();
+      if (causa === "")
+      {
+        causa = "Unknown";
+      }
+
+     //coneggio cause morti
+      let chiave = causa.toLowerCase();
+
+      if (conteggi[chiave])
+      {
+        conteggi[chiave]++;
+      } else
+      {
+        conteggi[chiave] = 1;
+        nomi[chiave] = causa;
+      }
+
+      totaleMorti++;
+    }
   }
 
-  // trasformo in array e ordino dalla causa più frequente
-  causes = Object.values(counts);
-  causes.sort((a, b) => b.count - a.count);
+  // estrae le cause e le ordina dalla più frequente
+  cause = Object.keys(conteggi);
+  cause.sort((a, b) => conteggi[b] - conteggi[a]);
 
-  adjustCanvasHeight();
+ // griglia pagina si ridimensiona
+  numeroColonne = ceil(sqrt(cause.length));
+  let numeroRighe = ceil(cause.length / numeroColonne);
+  resizeCanvas(windowWidth, max(windowHeight, inizioGriglia + numeroRighe * dimRiga + 40));
 }
 
-function draw() {
-  // i dati non sono ancora pronti (setup è asincrono)
+function draw()
+{
   if (!data) return;
 
   background(colSfondo);
 
-  // pulsante indietro
-  drawBackButton();
-  cursor(isOverBack() ? HAND : ARROW);
+  //manima sul pulsante 
+  let sopraIndietro = dist(mouseX, mouseY, 62, 44) < 22;
 
-  // intestazione
+  stroke(colTesto);
+  strokeWeight(2);
+  if (sopraIndietro)
+  {
+    fill(colTesto);
+    cursor(HAND);
+  } else
+  {
+    fill(colSfondo);
+    cursor(ARROW);
+  }
+  circle(62, 44, 44);
+
+  // freccia
+  if (sopraIndietro)
+  {
+    stroke(colSfondo);
+  }
+  line(52, 44, 72, 44);
+  line(52, 44, 60, 36);
+  line(52, 44, 60, 52);
+
   noStroke();
   fill(colTesto);
-  textAlign(LEFT, BASELINE);
-  textSize(30);
-  text(selezionata, 40, 120);
-
   textSize(15);
-  text("Causes of death on Everest from " + selezionata, 40, 150);
-  text("Total deaths: " + totalCountry, 40, 175);
+  text("Back to chart", 96, 49);
 
-  // legenda con bordo
-  drawLegend();
+  // titolo
+  textSize(30);
+  text(paese, 40, 120);
+  textSize(15);
+  text("Causes of death on Everest from " + paese, 40, 150);
+  text("Total deaths: " + totaleMorti, 40, 175);
 
-  if (causes.length === 0) return;
-
-  // --- GRIGLIA DI MONTAGNE (come nell'esempio dei glifi) ---
-  let numeroGlifi = causes.length;
-  let numeroColonne = getNumeroColonne();
-  let numeroRighe = ceil(numeroGlifi / numeroColonne);
-  let dimColonna = (width - 2 * marginX) / numeroColonne;
-  let dimRiga = cellH;
-
-  let maxCount = causes[0].count; // già ordinate: la prima è la più grande
-
-  let xCorrente = marginX;
-  let yCorrente = gridTop;
-
-  for (let g = 0; g < numeroGlifi; g++) {
-    mioGlifo(
-      xCorrente + dimColonna / 2,
-      yCorrente + dimRiga / 2,
-      dimRiga,
-      causes[g],
-      maxCount,
-      dimColonna
-    );
-
-    xCorrente = xCorrente + dimColonna;
-
-    // a fine riga si va a capo
-    if ((g + 1) % numeroColonne === 0) {
-      xCorrente = marginX;
-      yCorrente = yCorrente + dimRiga;
-    }
-  }
-
-  textAlign(LEFT, BASELINE); // ripristino
-}
-
-// legenda semplice con bordo (come nella prima pagina)
-function drawLegend() {
-  let boxX = 30;
-  let boxY = 195;
-
-  // bordo
+  // legenda
   noFill();
   stroke(colTesto);
   strokeWeight(1);
-  rect(boxX, boxY, 340, 65);
+  rect(30, 195, 340, 65);
 
   // mini montagna di esempio
-  push();
-  translate(boxX + 35, boxY + 48);
-  disegnaMontagna(36, 30);
-  pop();
+  disegnaMontagna(65, 243, 36, 30);
 
-  // spiegazione
   noStroke();
   fill(colTesto);
-  textAlign(LEFT, BASELINE);
   textSize(13);
-  text("Each mountain = one cause of death", boxX + 70, boxY + 28);
-  text("Taller mountain = more people", boxX + 70, boxY + 46);
+  text("Each mountain = one cause of death", 100, 223);
+  text("Taller mountain = more people", 100, 241);
+
+  // griglia montagne 
+  dimColonna = (width - 80) / numeroColonne;
+
+  let xCorrente = 40;
+  let yCorrente = inizioGriglia;
+  let colonna = 0;
+
+  for (let g = 0; g < cause.length; g++)
+  {
+    mioGlifo(xCorrente + dimColonna / 2, yCorrente + dimRiga / 2, cause[g]);
+
+    xCorrente = xCorrente + dimColonna;
+    colonna++;
+
+    // a fine riga si va a capo
+    if (colonna === numeroColonne)
+    {
+      xCorrente = 40;
+      yCorrente = yCorrente + dimRiga;
+      colonna = 0;
+    }
+  }
 }
 
-// glifo = una montagna per causa, con numero e nome sotto
-// _x, _y = centro della cella, _size = altezza della cella, _cellW = larghezza della cella
-function mioGlifo(_x, _y, _size, _causa, _maxCount, _cellW) {
+// montagna con numero e nome della causa
+function mioGlifo(_x, _y, _chiave)
+{
   push();
+  translate(_x, _y);
 
-  // l'origine (0,0) è la linea di base della montagna, un po' sotto il centro
-  translate(_x, _y + _size * 0.08);
+  // più persone = montagna più alta
+  let maxNumero = conteggi[cause[0]];
+  let altezza = map(conteggi[_chiave], 0, maxNumero, 40, 115);
+  let larghezza = altezza * 1.4;
 
-  let maxH = _size * 0.5;
-  let minH = maxH * 0.35;
+  disegnaMontagna(0, 0, larghezza, altezza);
 
-  // altezza: parte da un minimo e cresce con la radice quadrata del numero
-  let h = lerp(minH, maxH, sqrt(_causa.count / _maxCount));
-  let w = min(h * 1.4, _cellW * 0.75);
-
-  disegnaMontagna(w, h);
-
-  // numero di persone (blu, grande)
+  // numero e nome sotto la montagna
   noStroke();
   fill(colTesto);
   textAlign(CENTER, TOP);
   textSize(22);
-  text(_causa.count, 0, 8);
+  text(conteggi[_chiave], 0, 8);
 
-  // nome originale della causa (blu, fino a 2 righe)
+  // il testo va a capo da solo dentro il riquadro largo come la cella
   textSize(14);
-  let righe = wrapText(_causa.nome, _cellW - 16, 2);
-  for (let i = 0; i < righe.length; i++) {
-    text(righe[i], 0, 40 + i * 18);
-  }
+  text(nomi[_chiave], -dimColonna / 2 + 10, 40, dimColonna - 20);
 
   pop();
 }
 
-// montagna = triangolo isoscele dritto, con piccola cima innevata simmetrica
-// si disegna attorno a (0,0): la base sta sulla linea y = 0
-function disegnaMontagna(w, h) {
-  // contorno sottile: tiene visibile la sagoma su sfondo bianco
+// triangolo neve 
+function disegnaMontagna(x, y, larghezza, altezza)
+{
   stroke(colMontagna);
   strokeWeight(1.5);
-  strokeJoin(ROUND);
 
-  // corpo della montagna
+
   fill(colMontagna);
-  triangle(0, -h, -w / 2, 0, w / 2, 0);
+  triangle(x, y - altezza, x - larghezza / 2, y, x + larghezza / 2, y);
 
-  // cima innevata con il bordo a denti (simmetrica)
-  if (neve) {
-    let yBordo = -h * 0.7;        // altezza a cui finisce la neve
-    let dx = (w / 2) * 0.3;       // metà larghezza della neve
-
-    fill(colNeve);
-    beginShape();
-    vertex(0, -h);
-    vertex(dx, yBordo);
-    vertex(dx * 0.5, yBordo - h * 0.06);
-    vertex(0, yBordo + h * 0.04);
-    vertex(-dx * 0.5, yBordo - h * 0.06);
-    vertex(-dx, yBordo);
-    endShape(CLOSE);
-  }
+  
+  fill(colNeve);
+  triangle(x, y - altezza,
+           x - larghezza * 0.15, y - altezza * 0.7,
+           x + larghezza * 0.15, y - altezza * 0.7);
 }
 
-// numero di colonne in base alla larghezza disponibile
-function getNumeroColonne() {
-  let availW = windowWidth - 2 * marginX;
-  let maxCols = max(2, floor(availW / cellMinW));
-  let numeroColonne = min(ceil(sqrt(causes.length)), maxCols);
-  return max(1, numeroColonne);
-}
-
-// il canvas diventa abbastanza alto da contenere tutte le righe
-function adjustCanvasHeight() {
-  let numeroRighe = ceil(causes.length / getNumeroColonne());
-  let needed = gridTop + numeroRighe * cellH + gridBottom;
-  resizeCanvas(windowWidth, max(windowHeight, needed));
-}
-
-// accorcia un testo con "…" finché sta nella larghezza data
-function fitText(str, maxW) {
-  if (textWidth(str) <= maxW) return str;
-  while (str.length > 1 && textWidth(str + "…") > maxW) {
-    str = str.slice(0, -1);
-  }
-  return str + "…";
-}
-
-// spezza un testo in più righe (max maxLines); l'ultima viene accorciata con "…"
-function wrapText(str, maxW, maxLines) {
-  let words = str.split(" ");
-  let lines = [];
-  let current = "";
-
-  for (let i = 0; i < words.length; i++) {
-    let test = current === "" ? words[i] : current + " " + words[i];
-
-    if (textWidth(test) <= maxW) {
-      current = test;
-    } else {
-      if (current !== "") lines.push(current);
-      current = words[i];
-    }
-  }
-  if (current !== "") lines.push(current);
-
-  // troppe righe: tengo le prime e accorcio l'ultima con "…"
-  if (lines.length > maxLines) {
-    let resto = lines.slice(maxLines - 1).join(" ");
-    lines = lines.slice(0, maxLines - 1);
-    lines.push(fitText(resto, maxW));
-  }
-
-  // una parola singola più larga della cella
-  for (let i = 0; i < lines.length; i++) {
-    lines[i] = fitText(lines[i], maxW);
-  }
-  return lines;
-}
-
-// posizione e raggio del pulsante "indietro" (in alto a sinistra)
-function backButton() {
-  return { x: marginX + 22, y: 44, r: 22 };
-}
-
-function isOverBack() {
-  let b = backButton();
-  return dist(mouseX, mouseY, b.x, b.y) <= b.r;
-}
-
-// pulsante rotondo con freccia verso sinistra + scritta a destra
-function drawBackButton() {
-  let b = backButton();
-  let over = isOverBack();
-
-  // cerchio
-  stroke(colTesto);
-  strokeWeight(2);
-  fill(over ? colTesto : colSfondo);
-  circle(b.x, b.y, b.r * 2);
-
-  // freccia
-  stroke(over ? colSfondo : colTesto);
-  strokeWeight(2.5);
-  strokeCap(ROUND);
-  line(b.x + 10, b.y, b.x - 10, b.y);
-  line(b.x - 10, b.y, b.x - 2, b.y - 8);
-  line(b.x - 10, b.y, b.x - 2, b.y + 8);
-
-  // scritta a destra del cerchio
-  noStroke();
-  fill(colTesto);
-  textAlign(LEFT, CENTER);
-  textSize(15);
-  text("Back to chart", b.x + b.r + 12, b.y);
-
-  textAlign(LEFT, BASELINE); // ripristino
-}
-
-// click sul pulsante: torna alla prima pagina
-function mousePressed() {
-  if (isOverBack()) {
+// pulsante
+function mousePressed()
+{
+  if (dist(mouseX, mouseY, 62, 44) < 22)
+  {
     window.location.href = "index.html";
   }
 }
 
-function windowResized() {
-  adjustCanvasHeight();
+function windowResized()
+{
+  let numeroRighe = ceil(cause.length / numeroColonne);
+  resizeCanvas(windowWidth, max(windowHeight, inizioGriglia + numeroRighe * dimRiga + 40));
 }
